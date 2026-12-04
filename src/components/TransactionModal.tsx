@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Camera, Trash2, X } from 'lucide-react';
 import { useHousehold } from '../contexts/HouseholdContext';
-import { compressReceiptImage, getTodayISO } from '../lib/format';
+import { computeAccountBalances } from '../lib/financeCalculations';
+import { compressReceiptImage, formatRupiah, getTodayISO } from '../lib/format';
 import type { Transaction, TransactionType } from '../types/finance';
 import {
   EXPENSE_CATEGORY_GROUPS,
@@ -12,6 +13,7 @@ import {
   RECEIVE_METHODS,
   ROLE_LABELS,
 } from '../types/finance';
+import { CurrencyInput } from './CurrencyInput';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -26,7 +28,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   editingTx = null,
   onClose,
 }) => {
-  const { accounts, userProfile, addTransaction, updateTransaction } = useHousehold();
+  const { accounts, transactions, userProfile, addTransaction, updateTransaction } = useHousehold();
+  const accountBalances = useMemo(
+    () => new Map(computeAccountBalances(accounts, transactions).map((b) => [b.account.id, b.currentBalance])),
+    [accounts, transactions]
+  );
 
   const [txType, setTxType] = useState<'income' | 'expense' | 'transfer'>(initialMode);
   const [date, setDate] = useState(getTodayISO());
@@ -266,15 +272,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Nominal (Rp) *
               </label>
-              <input
-                type="number"
+              <CurrencyInput
                 required
-                min={1}
-                step="any"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="Contoh: 150000"
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                onChange={setAmount}
+                placeholder="150.000"
+                showQuickChips
+                ariaLabel="Nominal transaksi dalam Rupiah"
               />
             </div>
           </div>
@@ -383,7 +387,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 {accounts.length === 0 && <option value="">Belum ada rekening</option>}
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name}
+                    {acc.name} ({formatRupiah(accountBalances.get(acc.id) ?? acc.initialBalance)})
                   </option>
                 ))}
               </select>
@@ -402,7 +406,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name}
+                      {acc.name} ({formatRupiah(accountBalances.get(acc.id) ?? acc.initialBalance)})
                     </option>
                   ))}
                 </select>

@@ -5,6 +5,7 @@ import { computeAccountBalances } from '../../lib/financeCalculations';
 import { formatDateShortID, formatRupiah } from '../../lib/format';
 import type { Account, AccountType, Transaction } from '../../types/finance';
 import { ACCOUNT_TYPE_LABELS, LIMITS, TX_TYPE_LABELS } from '../../types/finance';
+import { CurrencyInput } from '../CurrencyInput';
 
 interface AccountsViewProps {
   onOpenTransfer: () => void;
@@ -29,7 +30,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
   const [initialBalance, setInitialBalance] = useState('0');
   const [accountNumber, setAccountNumber] = useState('');
   const [notes, setNotes] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const openCreate = () => {
     setEditing(null);
@@ -38,6 +41,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
     setInitialBalance('0');
     setAccountNumber('');
     setNotes('');
+    setErrorMsg('');
     setModalOpen(true);
   };
 
@@ -48,11 +52,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
     setInitialBalance(String(acc.initialBalance));
     setAccountNumber(acc.accountNumber || '');
     setNotes(acc.notes || '');
+    setErrorMsg('');
     setModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
     setSubmitting(true);
     try {
       const payload = {
@@ -68,6 +74,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
         await addAccount(payload);
       }
       setModalOpen(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan rekening.');
     } finally {
       setSubmitting(false);
     }
@@ -149,27 +157,60 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
                   className="flex items-center gap-1 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <button
-                    type="button"
-                    onClick={() => openEdit(item.account)}
-                    aria-label="Edit rekening"
-                    className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (accounts.length > 1) deleteAccount(item.account.id);
-                    }}
-                    disabled={accounts.length <= 1}
-                    aria-label="Hapus rekening"
-                    className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {confirmDeleteId === item.account.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (accounts.length > 1) {
+                            await deleteAccount(item.account.id);
+                            if (selectedAccountId === item.account.id) setSelectedAccountId(null);
+                          }
+                          setConfirmDeleteId(null);
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-700"
+                      >
+                        Hapus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(item.account)}
+                        aria-label="Edit rekening"
+                        className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (accounts.length > 1) setConfirmDeleteId(item.account.id);
+                        }}
+                        disabled={accounts.length <= 1}
+                        aria-label="Hapus rekening"
+                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
+
+              {confirmDeleteId === item.account.id && item.txCount > 0 && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  Rekening ini memiliki {item.txCount} mutasi tercatat. Yakin ingin menghapus?
+                </p>
+              )}
 
               <div className="pt-2 border-t border-slate-100">
                 <p className="text-xs text-slate-500">Saldo Saat Ini</p>
@@ -315,14 +356,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Saldo Awal (Rp)
+                  Saldo Awal
                 </label>
-                <input
-                  type="number"
-                  step="any"
+                <CurrencyInput
                   value={initialBalance}
-                  onChange={(e) => setInitialBalance(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono font-semibold"
+                  onChange={setInitialBalance}
+                  allowNegative
+                  placeholder="0"
+                  ariaLabel="Saldo awal rekening"
                 />
               </div>
               <div>
@@ -349,6 +390,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ onOpenTransfer, onSe
                   className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
                 />
               </div>
+
+              {errorMsg && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+                  {errorMsg}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

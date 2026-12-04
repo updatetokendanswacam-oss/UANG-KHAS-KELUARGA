@@ -3,9 +3,12 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Check,
   ChevronRight,
+  Copy,
   Image as ImageIcon,
   Plus,
+  Users,
 } from 'lucide-react';
 import {
   Bar,
@@ -21,6 +24,7 @@ import {
 } from 'recharts';
 import { useHousehold } from '../../contexts/HouseholdContext';
 import {
+  computeAccountBalances,
   computeBudgetStatuses,
   computeDashboardMetrics,
   computeExpenseByCategory,
@@ -59,9 +63,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     savingsGoals,
     debts,
     dataLoading,
+    showToast,
   } = useHousehold();
 
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthISO());
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const prevMonthISO = useMemo(() => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    const d = new Date(y, m - 2, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }, [selectedMonth]);
 
   const metrics = useMemo(
     () =>
@@ -75,6 +87,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ),
     [accounts, transactions, budgets, savingsGoals, debts, selectedMonth]
   );
+
+  const prevMetrics = useMemo(
+    () =>
+      computeDashboardMetrics(
+        accounts,
+        transactions,
+        budgets,
+        savingsGoals,
+        debts,
+        prevMonthISO
+      ),
+    [accounts, transactions, budgets, savingsGoals, debts, prevMonthISO]
+  );
+
+  const accountBalances = useMemo(
+    () => computeAccountBalances(accounts, transactions),
+    [accounts, transactions]
+  );
+
+  const calcDeltaPct = (curr: number, prev: number): number | null => {
+    if (prev <= 0) return null;
+    return Math.round(((curr - prev) / prev) * 100);
+  };
+  const incomeDelta = calcDeltaPct(metrics.monthlyIncome, prevMetrics.monthlyIncome);
+  const expenseDelta = calcDeltaPct(metrics.monthlyExpense, prevMetrics.monthlyExpense);
+
+  const handleCopyInvite = async () => {
+    if (!household?.inviteCode) return;
+    try {
+      await navigator.clipboard.writeText(household.inviteCode);
+      setCopiedCode(true);
+      showToast('success', 'Kode undangan disalin. Kirimkan ke pasangan Anda untuk bergabung.');
+      window.setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      onNavigate('pengaturan');
+    }
+  };
 
   const monthlyTrend = useMemo(() => computeMonthlyTrend(transactions, 6), [transactions]);
   const expenseByCategory = useMemo(
@@ -160,8 +209,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {/* Partner Pairing Prompt (Shown only when only 1 of 2 members is connected) */}
+      {household && members.length < 2 && (
+        <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-emerald-950">Undang Pasangan ke Ruang Keluarga Ini</p>
+              <p className="text-xs text-emerald-900 mt-0.5">
+                Bagikan kode <strong className="font-mono tracking-wider">{household.inviteCode}</strong> agar Suami & Istri mengelola satu database secara realtime.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+          >
+            {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedCode ? 'Kode Disalin' : 'Salin Kode Undangan'}
+          </button>
+        </div>
+      )}
+
       {/* Primary Hero Balance + Cashflow Strip */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           <div className="lg:col-span-5 space-y-1.5">
             <p className="text-xs font-semibold text-slate-500">
@@ -189,12 +263,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <p className="mt-1 text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-700">
                 {formatRupiah(metrics.monthlyIncome)}
               </p>
+              {incomeDelta !== null && (
+                <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                  {incomeDelta >= 0 ? `+${incomeDelta}%` : `${incomeDelta}%`} vs bulan lalu
+                </p>
+              )}
             </div>
             <div>
               <p className="text-xs text-slate-500">Pengeluaran Bulan Ini</p>
               <p className="mt-1 text-base sm:text-lg font-bold font-mono tabular-nums text-red-600">
                 {formatRupiah(metrics.monthlyExpense)}
               </p>
+              {expenseDelta !== null && (
+                <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                  {expenseDelta >= 0 ? `+${expenseDelta}%` : `${expenseDelta}%`} vs bulan lalu
+                </p>
+              )}
             </div>
             <div className="col-span-2 sm:col-span-1">
               <p className="text-xs text-slate-500">Sisa Anggaran Bulanan</p>
@@ -214,6 +298,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Quick Live Account Balances Strip */}
+        {accountBalances.length > 0 && (
+          <div className="pt-4 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <p className="text-xs font-semibold text-slate-500">Saldo Per Rekening & Kas</p>
+              <button
+                type="button"
+                onClick={() => onNavigate('rekening')}
+                className="text-xs font-semibold text-emerald-700 hover:underline"
+              >
+                Kelola Rekening
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              {accountBalances.slice(0, 5).map((item) => (
+                <button
+                  key={item.account.id}
+                  type="button"
+                  onClick={() => onNavigate('rekening')}
+                  className="text-left rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/70 px-3 py-2.5 transition-colors"
+                >
+                  <p className="text-xs font-medium text-slate-600 truncate">{item.account.name}</p>
+                  <p
+                    className={`mt-0.5 text-xs sm:text-sm font-bold font-mono tabular-nums truncate ${
+                      item.currentBalance < 0 ? 'text-red-600' : 'text-slate-900'
+                    }`}
+                  >
+                    {formatRupiah(item.currentBalance)}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Secondary KPI Row (Tabungan, Utang, Piutang, Ringkasan Suami vs Istri) */}

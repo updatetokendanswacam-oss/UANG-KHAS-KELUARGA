@@ -29,7 +29,7 @@ export const TransactionsListView: React.FC<TransactionsListViewProps> = ({
   onEdit,
   onSelectDetail,
 }) => {
-  const { accounts, transactions, offlineQueue, deleteTransaction } = useHousehold();
+  const { accounts, transactions, offlineQueue, deleteTransaction, removeQueuedTransaction } = useHousehold();
 
   const [search, setSearch] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -117,12 +117,21 @@ export const TransactionsListView: React.FC<TransactionsListViewProps> = ({
           </p>
           <div className="divide-y divide-amber-200/70">
             {offlineQueue.map((q) => (
-              <div key={q.clientRequestId} className="py-2 flex items-center justify-between text-xs">
-                <div>
+              <div key={q.clientRequestId} className="py-2 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
                   <span className="font-semibold text-amber-950">{q.title}</span>
                   <span className="text-amber-800"> · {q.category} · {formatDateShortID(q.date)}</span>
                 </div>
-                <span className="font-mono font-semibold text-amber-950">{formatRupiah(q.amount)}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono font-semibold text-amber-950">{formatRupiah(q.amount)}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeQueuedTransaction(q.clientRequestId)}
+                    className="text-red-700 hover:underline font-semibold"
+                  >
+                    Batalkan
+                  </button>
+                </div>
               </div>
             ))}
           </div>

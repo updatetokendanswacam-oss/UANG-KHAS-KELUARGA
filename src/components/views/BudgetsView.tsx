@@ -1,16 +1,26 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Edit3, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Edit3, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useHousehold } from '../../contexts/HouseholdContext';
 import { computeBudgetStatuses } from '../../lib/financeCalculations';
 import { formatMonthID, formatRupiah, getCurrentMonthISO } from '../../lib/format';
 import type { Budget } from '../../types/finance';
 import { ALL_EXPENSE_CATEGORIES, EXPENSE_CATEGORY_GROUPS, LIMITS } from '../../types/finance';
+import { CurrencyInput } from '../CurrencyInput';
 
 export const BudgetsView: React.FC = () => {
-  const { budgets, transactions, saveBudget, deleteBudget } = useHousehold();
+  const {
+    budgets,
+    transactions,
+    saveBudget,
+    deleteBudget,
+    copyBudgetsFromPreviousMonth,
+    applyDefaultBudgetTemplate,
+  } = useHousehold();
   const [month, setMonth] = useState(getCurrentMonthISO());
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
 
   const [category, setCategory] = useState(ALL_EXPENSE_CATEGORIES[0]);
   const [limitAmount, setLimitAmount] = useState('');
@@ -83,7 +93,7 @@ export const BudgetsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="month"
             value={month}
@@ -91,6 +101,22 @@ export const BudgetsView: React.FC = () => {
             aria-label="Pilih bulan anggaran"
             className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700"
           />
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={async () => {
+              setBusyAction(true);
+              try {
+                await copyBudgetsFromPreviousMonth(month);
+              } finally {
+                setBusyAction(false);
+              }
+            }}
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap disabled:opacity-50"
+          >
+            <Copy className="w-4 h-4 text-emerald-700" />
+            Salin Bulan Lalu
+          </button>
           <button
             type="button"
             onClick={openCreate}
@@ -142,14 +168,32 @@ export const BudgetsView: React.FC = () => {
           <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
             Tetapkan anggaran untuk Belanja dapur, Listrik, Air, Internet, Transportasi, Pendidikan, dan Kesehatan agar pengeluaran tetap terkendali.
           </p>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="mt-4 min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-          >
-            <Plus className="w-4 h-4" />
-            Buat Anggaran Pertama
-          </button>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={openCreate}
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              <Plus className="w-4 h-4" />
+              Buat Anggaran Manual
+            </button>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={async () => {
+                setBusyAction(true);
+                try {
+                  await applyDefaultBudgetTemplate(month);
+                } finally {
+                  setBusyAction(false);
+                }
+              }}
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <Sparkles className="w-4 h-4" />
+              Terapkan Template Keluarga
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -191,22 +235,46 @@ export const BudgetsView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(item.budget)}
-                      aria-label="Edit anggaran"
-                      className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteBudget(item.budget.id)}
-                      aria-label="Hapus anggaran"
-                      className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {confirmDeleteId === item.budget.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteBudget(item.budget.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 text-xs text-slate-500 hover:text-slate-800"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(item.budget)}
+                          aria-label="Edit anggaran"
+                          className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.budget.id)}
+                          aria-label="Hapus anggaran"
+                          className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -304,15 +372,12 @@ export const BudgetsView: React.FC = () => {
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Batas Anggaran Bulan {formatMonthID(month)} (Rp) *
                 </label>
-                <input
-                  type="number"
+                <CurrencyInput
                   required
-                  min={1}
-                  step="any"
                   value={limitAmount}
-                  onChange={(e) => setLimitAmount(e.target.value)}
-                  placeholder="Contoh: 2500000"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono tabular-nums font-semibold text-slate-900"
+                  onChange={setLimitAmount}
+                  placeholder="2.500.000"
+                  showQuickChips
                 />
               </div>
 

@@ -118,6 +118,7 @@ interface HouseholdContextValue {
   updateTransaction: (tx: Transaction, input: SaveTransactionInput) => Promise<void>;
   deleteTransaction: (tx: Transaction) => Promise<void>;
   syncOfflineQueue: () => Promise<void>;
+  removeQueuedTransaction: (clientRequestId: string) => void;
 
   addAccount: (input: {
     name: string;
@@ -146,6 +147,8 @@ interface HouseholdContextValue {
     notes: string;
   }) => Promise<void>;
   deleteBudget: (budgetId: string) => Promise<void>;
+  copyBudgetsFromPreviousMonth: (targetMonth: string) => Promise<number>;
+  applyDefaultBudgetTemplate: (targetMonth: string) => Promise<number>;
 
   saveSavingsGoal: (input: {
     id?: string;
@@ -200,6 +203,7 @@ interface HouseholdContextValue {
     fileName: string;
   }) => Promise<void>;
   deleteReceipt: (receipt: Receipt) => Promise<void>;
+  restoreBackupJSON: (jsonText: string) => Promise<{ restoredCount: number }>;
 }
 
 const HouseholdContext = createContext<HouseholdContextValue | null>(null);
@@ -1408,6 +1412,322 @@ export const HouseholdProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
+  const removeQueuedTransaction = (clientRequestId: string) => {
+    if (!householdId) return;
+    const remaining = removeFromOfflineQueue(clientRequestId, householdId);
+    setOfflineQueue(remaining);
+    showToast('success', 'Antrean transaksi offline dibatalkan.');
+  };
+
+  const copyBudgetsFromPreviousMonth = async (targetMonth: string): Promise<number> => {
+    if (!user || !householdId) return 0;
+    const [y, m] = targetMonth.split('-').map(Number);
+    const prevDate = new Date(y, m - 2, 1);
+    const prevMonth = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    const prevBudgets = budgets.filter((b) => b.month === prevMonth);
+    if (prevBudgets.length === 0) {
+      showToast('warning', 'Tidak ada anggaran pada bulan sebelumnya untuk disalin.');
+      return 0;
+    }
+
+    const existingCats = new Set(budgets.filter((b) => b.month === targetMonth).map((b) => b.category));
+    const toCopy = prevBudgets.filter((b) => !existingCats.has(b.category));
+    if (toCopy.length === 0) {
+      showToast('warning', 'Semua kategori anggaran bulan lalu sudah ada pada bulan ini.');
+      return 0;
+    }
+
+    const batch = writeBatch(db);
+    for (const item of toCopy) {
+      const budgetId = generateSafeId('bdg');
+      batch.set(doc(db, 'households', householdId, 'budgets', budgetId), {
+        householdId,
+        month: targetMonth,
+        category: item.category,
+        limitAmount: item.limitAmount,
+        notes: item.notes || '',
+        createdByUid: user.uid,
+        createdByName: currentMemberName,
+        updatedByUid: user.uid,
+        updatedByName: currentMemberName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+      showToast('success', `${toCopy.length} kategori anggaran berhasil disalin dari bulan lalu.`);
+      return toCopy.length;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `households/${householdId}/budgets`);
+    }
+  };
+
+  const applyDefaultBudgetTemplate = async (targetMonth: string): Promise<number> => {
+    if (!user || !householdId) return 0;
+    const defaults: { category: string; limitAmount: number; notes: string }[] = [
+      { category: 'Belanja dapur', limitAmount: 2500000, notes: 'Sayur, lauk, bumbu, dan kebutuhan dapur' },
+      { category: 'Tagihan listrik', limitAmount: 500000, notes: 'Listrik / token bulanan' },
+      { category: 'Air dan PDAM', limitAmount: 200000, notes: 'Tagihan air bersih' },
+      { category: 'Internet dan WiFi', limitAmount: 400000, notes: 'Internet rumah' },
+      { category: 'Transportasi', limitAmount: 1000000, notes: 'Bensin, parkir, dan tol' },
+      { category: 'Pendidikan', limitAmount: 1000000, notes: 'Sekolah dan perlengkapan anak' },
+      { category: 'Kesehatan', limitAmount: 500000, notes: 'Obat-obatan dan pemeriksaan' },
+    ];
+    const existingCats = new Set(budgets.filter((b) => b.month === targetMonth).map((b) => b.category));
+    const toCreate = defaults.filter((d) => !existingCats.has(d.category));
+    if (toCreate.length === 0) {
+      showToast('warning', 'Semua kategori template sudah tersedia pada bulan ini.');
+      return 0;
+    }
+
+    const batch = writeBatch(db);
+    for (const item of toCreate) {
+      const budgetId = generateSafeId('bdg');
+      batch.set(doc(db, 'households', householdId, 'budgets', budgetId), {
+        householdId,
+        month: targetMonth,
+        category: item.category,
+        limitAmount: item.limitAmount,
+        notes: item.notes,
+        createdByUid: user.uid,
+        createdByName: currentMemberName,
+        updatedByUid: user.uid,
+        updatedByName: currentMemberName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+      showToast('success', `${toCreate.length} template anggaran keluarga berhasil diterapkan. Silakan sesuaikan nominalnya.`);
+      return toCreate.length;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `households/${householdId}/budgets`);
+    }
+  };
+
+  const restoreBackupJSON = async (jsonText: string): Promise<{ restoredCount: number }> => {
+    if (!user || !householdId) throw new Error('Ruang keluarga belum aktif.');
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    } catch {
+      throw new Error('File JSON tidak valid atau rusak.');
+    }
+
+    const existingAccIds = new Set(accounts.map((a) => a.id));
+    const existingTxReqs = new Set(transactions.map((t) => t.clientRequestId));
+    const existingBudgetKeys = new Set(budgets.map((b) => `${b.month}::${b.category}`));
+    const existingGoalIds = new Set(savingsGoals.map((g) => g.id));
+    const existingDebtIds = new Set(debts.map((d) => d.id));
+
+    const validId = (id: unknown) =>
+      typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+    const validDate = (d: unknown) =>
+      typeof d === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d);
+    const validMonth = (m: unknown) =>
+      typeof m === 'string' && /^[0-9]{4}-[0-9]{2}$/.test(m);
+
+    const ops: { ref: ReturnType<typeof doc>; data: Record<string, unknown> }[] = [];
+
+    const rawAccounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
+    for (const a of rawAccounts) {
+      const item = a as Record<string, unknown>;
+      const id = validId(item.id) ? String(item.id) : generateSafeId('acc');
+      if (existingAccIds.has(id)) continue;
+      const type = ['kas_suami', 'kas_istri', 'bank', 'ewallet', 'tabungan'].includes(String(item.type))
+        ? String(item.type)
+        : 'bank';
+      ops.push({
+        ref: doc(db, 'households', householdId, 'accounts', id),
+        data: {
+          householdId,
+          name: sanitizeText(String(item.name || 'Rekening'), LIMITS.ACCOUNT_NAME_MAX),
+          type,
+          initialBalance: Number(item.initialBalance) || 0,
+          accountNumber: sanitizeText(String(item.accountNumber || ''), LIMITS.ACCOUNT_NUMBER_MAX),
+          notes: sanitizeText(String(item.notes || ''), 300),
+          createdByUid: user.uid,
+          createdByName: currentMemberName,
+          updatedByUid: user.uid,
+          updatedByName: currentMemberName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    const rawBudgets = Array.isArray(parsed.budgets) ? parsed.budgets : [];
+    for (const b of rawBudgets) {
+      const item = b as Record<string, unknown>;
+      const m = validMonth(item.month) ? String(item.month) : getTodayISO().slice(0, 7);
+      const cat = sanitizeText(String(item.category || ''), LIMITS.TX_CATEGORY_MAX);
+      const limit = Number(item.limitAmount);
+      if (!cat || !Number.isFinite(limit) || limit <= 0) continue;
+      if (existingBudgetKeys.has(`${m}::${cat}`)) continue;
+      const id = generateSafeId('bdg');
+      ops.push({
+        ref: doc(db, 'households', householdId, 'budgets', id),
+        data: {
+          householdId,
+          month: m,
+          category: cat,
+          limitAmount: limit,
+          notes: sanitizeText(String(item.notes || ''), LIMITS.BUDGET_NOTES_MAX),
+          createdByUid: user.uid,
+          createdByName: currentMemberName,
+          updatedByUid: user.uid,
+          updatedByName: currentMemberName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    const rawGoals = Array.isArray(parsed.savingsGoals) ? parsed.savingsGoals : [];
+    for (const g of rawGoals) {
+      const item = g as Record<string, unknown>;
+      const id = validId(item.id) ? String(item.id) : generateSafeId('sav');
+      if (existingGoalIds.has(id)) continue;
+      const targetAmount = Number(item.targetAmount);
+      if (!Number.isFinite(targetAmount) || targetAmount <= 0) continue;
+      const cat = [
+        'dana_darurat',
+        'tabungan_rumah',
+        'tabungan_kendaraan',
+        'tabungan_pendidikan',
+        'tabungan_liburan',
+        'tabungan_masa_depan',
+      ].includes(String(item.category))
+        ? String(item.category)
+        : 'dana_darurat';
+      ops.push({
+        ref: doc(db, 'households', householdId, 'savings', id),
+        data: {
+          householdId,
+          name: sanitizeText(String(item.name || 'Tabungan'), LIMITS.SAVINGS_NAME_MAX),
+          category: cat,
+          targetAmount,
+          initialAmount: Math.max(0, Number(item.initialAmount) || 0),
+          startDate: validDate(item.startDate) ? String(item.startDate) : getTodayISO(),
+          targetDate: validDate(item.targetDate) ? String(item.targetDate) : getTodayISO(),
+          linkedAccountId: validId(item.linkedAccountId) ? String(item.linkedAccountId) : '',
+          notes: sanitizeText(String(item.notes || ''), LIMITS.SAVINGS_NOTES_MAX),
+          createdByUid: user.uid,
+          createdByName: currentMemberName,
+          updatedByUid: user.uid,
+          updatedByName: currentMemberName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    const rawDebts = Array.isArray(parsed.debts) ? parsed.debts : [];
+    for (const d of rawDebts) {
+      const item = d as Record<string, unknown>;
+      const id = validId(item.id) ? String(item.id) : generateSafeId('dbt');
+      if (existingDebtIds.has(id)) continue;
+      const initAmt = Number(item.initialAmount);
+      if (!Number.isFinite(initAmt) || initAmt <= 0) continue;
+      const paidAmt = Math.max(0, Number(item.paidAmount) || 0);
+      ops.push({
+        ref: doc(db, 'households', householdId, 'debts', id),
+        data: {
+          householdId,
+          kind: item.kind === 'piutang' ? 'piutang' : 'utang',
+          partyName: sanitizeText(String(item.partyName || 'Pihak'), LIMITS.DEBT_PARTY_MAX),
+          initialAmount: initAmt,
+          paidAmount: paidAmt,
+          date: validDate(item.date) ? String(item.date) : getTodayISO(),
+          dueDate: validDate(item.dueDate) ? String(item.dueDate) : getTodayISO(),
+          status: item.status === 'lunas' || paidAmt >= initAmt ? 'lunas' : 'belum_lunas',
+          notes: sanitizeText(String(item.notes || ''), LIMITS.DEBT_NOTES_MAX),
+          createdByUid: user.uid,
+          createdByName: currentMemberName,
+          updatedByUid: user.uid,
+          updatedByName: currentMemberName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    const fallbackAccountId = accounts[0]?.id || 'acc_default';
+    const rawTxs = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+    for (const t of rawTxs) {
+      const item = t as Record<string, unknown>;
+      const reqId = validId(item.clientRequestId) ? String(item.clientRequestId) : generateSafeId('req');
+      if (existingTxReqs.has(reqId)) continue;
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const txType = [
+        'income',
+        'expense',
+        'transfer',
+        'saving_in',
+        'saving_out',
+        'debt_payment',
+        'receivable_payment',
+      ].includes(String(item.type))
+        ? String(item.type)
+        : 'expense';
+      const id = `tx_${reqId}`;
+      ops.push({
+        ref: doc(db, 'households', householdId, 'transactions', id),
+        data: {
+          householdId,
+          type: txType,
+          date: validDate(item.date) ? String(item.date) : getTodayISO(),
+          title: sanitizeText(String(item.title || 'Transaksi'), LIMITS.TX_TITLE_MAX),
+          category: sanitizeText(String(item.category || 'Lainnya'), LIMITS.TX_CATEGORY_MAX),
+          categoryGroup: sanitizeText(String(item.categoryGroup || ''), LIMITS.TX_CATEGORY_MAX),
+          amount,
+          source: sanitizeText(String(item.source || ''), LIMITS.TX_SOURCE_MAX),
+          paymentMethod: sanitizeText(String(item.paymentMethod || ''), LIMITS.TX_PAYMENT_METHOD_MAX),
+          accountId: validId(item.accountId) ? String(item.accountId) : fallbackAccountId,
+          toAccountId: validId(item.toAccountId) ? String(item.toAccountId) : '',
+          savingsGoalId: validId(item.savingsGoalId) ? String(item.savingsGoalId) : '',
+          debtId: validId(item.debtId) ? String(item.debtId) : '',
+          notes: sanitizeText(String(item.notes || ''), LIMITS.TX_NOTES_MAX),
+          receiptId: '',
+          hasReceipt: false,
+          clientRequestId: reqId,
+          recordedByUid: user.uid,
+          recordedByName: sanitizeText(String(item.recordedByName || currentMemberName), LIMITS.DISPLAY_NAME_MAX),
+          recordedByRole: item.recordedByRole === 'istri' ? 'istri' : 'suami',
+          updatedByUid: user.uid,
+          updatedByName: currentMemberName,
+          editHistory: [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    if (ops.length === 0) {
+      showToast('warning', 'Tidak ada data baru untuk dipulihkan (semua data dari file sudah ada).');
+      return { restoredCount: 0 };
+    }
+
+    // Commit in chunks of 400 to stay well under Firestore 500 batch limit
+    try {
+      for (let i = 0; i < ops.length; i += 400) {
+        const chunk = ops.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const op of chunk) {
+          batch.set(op.ref, op.data);
+        }
+        await batch.commit();
+      }
+      showToast('success', `Berhasil memulihkan ${ops.length} data baru ke database keluarga.`);
+      return { restoredCount: ops.length };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `households/${householdId}/restore`);
+    }
+  };
+
   return (
     <HouseholdContext.Provider
       value={{
@@ -1439,11 +1759,14 @@ export const HouseholdProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         updateTransaction,
         deleteTransaction,
         syncOfflineQueue,
+        removeQueuedTransaction,
         addAccount,
         updateAccount,
         deleteAccount,
         saveBudget,
         deleteBudget,
+        copyBudgetsFromPreviousMonth,
+        applyDefaultBudgetTemplate,
         saveSavingsGoal,
         deleteSavingsGoal,
         recordSavingsMovement,
@@ -1453,6 +1776,7 @@ export const HouseholdProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         deleteDebtRecord,
         uploadStandaloneReceipt,
         deleteReceipt,
+        restoreBackupJSON,
       }}
     >
       {children}

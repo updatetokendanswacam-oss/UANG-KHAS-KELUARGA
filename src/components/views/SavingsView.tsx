@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Edit3, Plus, Trash2, X } from 'lucide-react';
 import { useHousehold } from '../../contexts/HouseholdContext';
-import { computeSavingsProgress } from '../../lib/financeCalculations';
+import { computeAccountBalances, computeSavingsProgress } from '../../lib/financeCalculations';
 import { formatDateShortID, formatRupiah, getTodayISO } from '../../lib/format';
 import type { SavingsCategory, SavingsGoal } from '../../types/finance';
 import { LIMITS, ROLE_LABELS, SAVINGS_CATEGORY_LABELS } from '../../types/finance';
+import { CurrencyInput } from '../CurrencyInput';
 
 export const SavingsView: React.FC = () => {
   const {
@@ -20,6 +21,14 @@ export const SavingsView: React.FC = () => {
     () => computeSavingsProgress(savingsGoals, transactions),
     [savingsGoals, transactions]
   );
+
+  const accountBalanceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of computeAccountBalances(accounts, transactions)) {
+      map.set(s.account.id, s.currentBalance);
+    }
+    return map;
+  }, [accounts, transactions]);
 
   const totalCollected = progressList.reduce((s, g) => s + g.collectedAmount, 0);
   const totalTarget = progressList.reduce((s, g) => s + g.goal.targetAmount, 0);
@@ -47,6 +56,7 @@ export const SavingsView: React.FC = () => {
   const [moveNotes, setMoveNotes] = useState('');
 
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -230,22 +240,46 @@ export const SavingsView: React.FC = () => {
                     <h3 className="text-base font-bold text-slate-900 mt-0.5">{item.goal.name}</h3>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditGoal(item.goal)}
-                      aria-label="Edit target"
-                      className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteSavingsGoal(item.goal.id)}
-                      aria-label="Hapus target"
-                      className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {confirmDeleteId === item.goal.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteSavingsGoal(item.goal.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-700"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditGoal(item.goal)}
+                          aria-label="Edit target"
+                          className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.goal.id)}
+                          aria-label="Hapus target"
+                          className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -394,28 +428,26 @@ export const SavingsView: React.FC = () => {
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Target Nominal (Rp) *
+                    Target Nominal *
                   </label>
-                  <input
-                    type="number"
+                  <CurrencyInput
                     required
-                    min={1}
                     value={targetAmount}
-                    onChange={(e) => setTargetAmount(e.target.value)}
-                    placeholder="50000000"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono font-semibold text-slate-900"
+                    onChange={setTargetAmount}
+                    placeholder="50.000.000"
+                    showQuickChips
+                    ariaLabel="Target nominal tabungan"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Saldo Awal Terkumpul (Rp)
+                    Saldo Awal Terkumpul
                   </label>
-                  <input
-                    type="number"
-                    min={0}
+                  <CurrencyInput
                     value={initialAmount}
-                    onChange={(e) => setInitialAmount(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900"
+                    onChange={setInitialAmount}
+                    placeholder="0"
+                    ariaLabel="Saldo awal terkumpul"
                   />
                 </div>
               </div>
@@ -459,7 +491,7 @@ export const SavingsView: React.FC = () => {
                   <option value="">Tidak ditautkan ke rekening khusus</option>
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name}
+                      {acc.name} ({formatRupiah(accountBalanceMap.get(acc.id) ?? acc.initialBalance)})
                     </option>
                   ))}
                 </select>
@@ -535,15 +567,14 @@ export const SavingsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nominal (Rp) *</label>
-                <input
-                  type="number"
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nominal *</label>
+                <CurrencyInput
                   required
-                  min={1}
                   value={moveAmount}
-                  onChange={(e) => setMoveAmount(e.target.value)}
-                  placeholder="Contoh: 1000000"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono font-semibold"
+                  onChange={setMoveAmount}
+                  placeholder="1.000.000"
+                  showQuickChips
+                  ariaLabel="Nominal mutasi tabungan"
                 />
               </div>
               <div>
@@ -560,7 +591,7 @@ export const SavingsView: React.FC = () => {
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name}
+                      {acc.name} ({formatRupiah(accountBalanceMap.get(acc.id) ?? acc.initialBalance)})
                     </option>
                   ))}
                 </select>

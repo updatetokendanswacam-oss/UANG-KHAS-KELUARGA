@@ -4,11 +4,13 @@ import { useHousehold } from '../../contexts/HouseholdContext';
 import { compressReceiptImage, formatDateShortID, formatRupiah, getTodayISO } from '../../lib/format';
 import type { Receipt } from '../../types/finance';
 import { ALL_EXPENSE_CATEGORIES, LIMITS, ROLE_LABELS } from '../../types/finance';
+import { CurrencyInput } from '../CurrencyInput';
 
 export const ReceiptsView: React.FC = () => {
   const { receipts, transactions, uploadStandaloneReceipt, deleteReceipt } = useHousehold();
   const [search, setSearch] = useState('');
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Upload Modal
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -165,18 +167,40 @@ export const ReceiptsView: React.FC = () => {
                     {formatRupiah(rcp.amount)}
                   </p>
                 </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
                   <span className="truncate">
                     {rcp.uploadedByName} ({ROLE_LABELS[rcp.uploadedByRole]})
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => deleteReceipt(rcp)}
-                    aria-label="Hapus bukti"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {confirmDeleteId === rcp.id ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteReceipt(rcp);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-red-600 text-[11px] font-semibold text-white hover:bg-red-700"
+                      >
+                        Hapus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(rcp.id)}
+                      aria-label="Hapus bukti"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -244,13 +268,12 @@ export const ReceiptsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nominal (Rp)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nominal</label>
+                  <CurrencyInput
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"
+                    onChange={setAmount}
+                    placeholder="0"
+                    ariaLabel="Nominal struk"
                   />
                 </div>
               </div>

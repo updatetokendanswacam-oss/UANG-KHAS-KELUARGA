@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Unlock,
+  Upload,
   Users,
 } from 'lucide-react';
 import { useHousehold } from '../../contexts/HouseholdContext';
@@ -30,6 +31,7 @@ export const FamilySettingsView: React.FC = () => {
     updateHouseholdSettings,
     regenerateInviteCode,
     updateMyProfile,
+    restoreBackupJSON,
     signOut,
     showToast,
   } = useHousehold();
@@ -41,6 +43,8 @@ export const FamilySettingsView: React.FC = () => {
   const [savingHousehold, setSavingHousehold] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
 
   const handleCopyCode = async () => {
     if (!household?.inviteCode) return;
@@ -82,6 +86,24 @@ export const FamilySettingsView: React.FC = () => {
       await updateMyProfile(displayName, role);
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setRestoreError('');
+    setRestoring(true);
+    try {
+      const text = await file.text();
+      await restoreBackupJSON(text);
+    } catch (err) {
+      setRestoreError(
+        err instanceof Error ? err.message : 'Gagal memulihkan file cadangan JSON.'
+      );
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -261,43 +283,66 @@ export const FamilySettingsView: React.FC = () => {
       </div>
 
       {/* PWA Install, Data Backup & Sign Out */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-bold text-slate-900">Aplikasi PWA, Cadangan & Sesi</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Masuk sebagai {user?.email}. Data tetap aman di server setelah keluar dan login kembali.
-          </p>
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Aplikasi PWA, Cadangan & Sesi</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Masuk sebagai {user?.email}. Data tetap aman di server setelah keluar dan login kembali.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => {
+                if (!household) return;
+                exportHouseholdBackupJSON({
+                  household,
+                  accounts,
+                  transactions,
+                  budgets,
+                  savingsGoals,
+                  debts,
+                });
+                showToast('success', 'Cadangan data keluarga berhasil diunduh.');
+              }}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="w-4 h-4" />
+              Unduh Backup JSON
+            </button>
+            <label
+              className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer ${
+                restoring ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
+              <Upload className="w-4 h-4" />
+              {restoring ? 'Memulihkan...' : 'Pulihkan Backup JSON'}
+              <input
+                type="file"
+                accept="application/json,.json"
+                disabled={restoring}
+                onChange={handleRestoreFile}
+                className="hidden"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={signOut}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar Akun
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <PWAInstallButton compact />
-          <button
-            type="button"
-            onClick={() => {
-              if (!household) return;
-              exportHouseholdBackupJSON({
-                household,
-                accounts,
-                transactions,
-                budgets,
-                savingsGoals,
-                debts,
-              });
-              showToast('success', 'Cadangan data keluarga berhasil diunduh.');
-            }}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="w-4 h-4" />
-            Unduh Backup JSON
-          </button>
-          <button
-            type="button"
-            onClick={signOut}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
-          >
-            <LogOut className="w-4 h-4" />
-            Keluar Akun
-          </button>
-        </div>
+
+        {restoreError && (
+          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
+            {restoreError}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -10,9 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import { useHousehold } from '../../contexts/HouseholdContext';
+import { computeAccountBalances } from '../../lib/financeCalculations';
 import { daysUntilDate, formatDateShortID, formatRupiah, getTodayISO } from '../../lib/format';
 import type { DebtKind, DebtRecord } from '../../types/finance';
 import { LIMITS, PAYMENT_METHODS, ROLE_LABELS } from '../../types/finance';
+import { CurrencyInput } from '../CurrencyInput';
 
 export const DebtsView: React.FC = () => {
   const {
@@ -46,8 +48,17 @@ export const DebtsView: React.FC = () => {
   const [payNotes, setPayNotes] = useState('');
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const accountBalanceMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of computeAccountBalances(accounts, transactions)) {
+      map.set(s.account.id, s.currentBalance);
+    }
+    return map;
+  }, [accounts, transactions]);
 
   const filtered = useMemo(
     () => debts.filter((d) => (tab === 'all' ? true : d.kind === tab)),
@@ -285,43 +296,67 @@ export const DebtsView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {d.status === 'belum_lunas' ? (
-                      <>
+                    {confirmDeleteId === d.id ? (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => openPayModal(d)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                          onClick={async () => {
+                            await deleteDebtRecord(d.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-700"
                         >
-                          <Wallet className="w-3.5 h-3.5" />
-                          {d.kind === 'utang' ? 'Bayar' : 'Terima'}
+                          Hapus
                         </button>
                         <button
                           type="button"
-                          onClick={() => openEdit(d)}
-                          aria-label="Edit catatan"
-                          className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
                         >
-                          <Edit3 className="w-4 h-4" />
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        {d.status === 'belum_lunas' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openPayModal(d)}
+                              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              {d.kind === 'utang' ? 'Bayar' : 'Terima'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(d)}
+                              aria-label="Edit catatan"
+                              className="p-2 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => reopenDebtRecord(d)}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Buka Kembali
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(d.id)}
+                          aria-label="Hapus catatan"
+                          className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => reopenDebtRecord(d)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Buka Kembali
-                      </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => deleteDebtRecord(d.id)}
-                      aria-label="Hapus catatan"
-                      className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
 
@@ -449,28 +484,26 @@ export const DebtsView: React.FC = () => {
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Nominal Awal (Rp) *
+                    Nominal Awal *
                   </label>
-                  <input
-                    type="number"
+                  <CurrencyInput
                     required
-                    min={1}
                     value={initialAmount}
-                    onChange={(e) => setInitialAmount(e.target.value)}
-                    placeholder="5000000"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono font-semibold"
+                    onChange={setInitialAmount}
+                    placeholder="5.000.000"
+                    showQuickChips
+                    ariaLabel="Nominal awal utang atau piutang"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Sudah Dibayar (Rp)
+                    Sudah Dibayar
                   </label>
-                  <input
-                    type="number"
-                    min={0}
+                  <CurrencyInput
                     value={paidAmount}
-                    onChange={(e) => setPaidAmount(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono"
+                    onChange={setPaidAmount}
+                    placeholder="0"
+                    ariaLabel="Nominal sudah dibayar"
                   />
                 </div>
               </div>
@@ -575,15 +608,15 @@ export const DebtsView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Nominal Pembayaran (Rp) *
+                  Nominal Pembayaran *
                 </label>
-                <input
-                  type="number"
+                <CurrencyInput
                   required
-                  min={1}
                   value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono font-semibold"
+                  onChange={setPayAmount}
+                  placeholder="500.000"
+                  showQuickChips
+                  ariaLabel="Nominal pembayaran"
                 />
               </div>
               <div>
@@ -598,7 +631,7 @@ export const DebtsView: React.FC = () => {
                 >
                   {accounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name}
+                      {acc.name} ({formatRupiah(accountBalanceMap.get(acc.id) ?? acc.initialBalance)})
                     </option>
                   ))}
                 </select>
