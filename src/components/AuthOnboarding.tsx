@@ -28,7 +28,14 @@ export const AuthOnboarding: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('auth/unauthorized-domain')) {
+        setErrorMsg(
+          `Domain "${window.location.hostname}" belum terdaftar di Firebase Authentication. Tambahkan domain ini di Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else {
+        setErrorMsg(msg || 'Gagal masuk dengan akun Google.');
+      }
     } finally {
       setSubmitting(false);
     }

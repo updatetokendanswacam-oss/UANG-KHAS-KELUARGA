@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -20,16 +20,37 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineSyncBar, PWAInstallButton, PWAUpdateBanner } from './components/PWABanners';
 import { TransactionDetailModal } from './components/TransactionDetailModal';
 import { TransactionModal } from './components/TransactionModal';
-import { AccountsView } from './components/views/AccountsView';
-import { BudgetsView } from './components/views/BudgetsView';
-import { DashboardView } from './components/views/DashboardView';
-import { DebtsView } from './components/views/DebtsView';
-import { FamilySettingsView } from './components/views/FamilySettingsView';
-import { ReceiptsView } from './components/views/ReceiptsView';
-import { ReportsView } from './components/views/ReportsView';
-import { SavingsView } from './components/views/SavingsView';
-import { TransactionsListView } from './components/views/TransactionsListView';
 import { HouseholdProvider, useHousehold } from './contexts/HouseholdContext';
+
+const AccountsView = lazy(() =>
+  import('./components/views/AccountsView').then((m) => ({ default: m.AccountsView }))
+);
+const BudgetsView = lazy(() =>
+  import('./components/views/BudgetsView').then((m) => ({ default: m.BudgetsView }))
+);
+const DashboardView = lazy(() =>
+  import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const DebtsView = lazy(() =>
+  import('./components/views/DebtsView').then((m) => ({ default: m.DebtsView }))
+);
+const FamilySettingsView = lazy(() =>
+  import('./components/views/FamilySettingsView').then((m) => ({ default: m.FamilySettingsView }))
+);
+const ReceiptsView = lazy(() =>
+  import('./components/views/ReceiptsView').then((m) => ({ default: m.ReceiptsView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/views/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const SavingsView = lazy(() =>
+  import('./components/views/SavingsView').then((m) => ({ default: m.SavingsView }))
+);
+const TransactionsListView = lazy(() =>
+  import('./components/views/TransactionsListView').then((m) => ({
+    default: m.TransactionsListView,
+  }))
+);
 import type { NavTab, Transaction } from './types/finance';
 import { ROLE_LABELS } from './types/finance';
 
@@ -207,49 +228,55 @@ const AppShell: React.FC = () => {
 
         {/* Page Viewport */}
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              onOpenNewTx={openNewTx}
-              onSelectTx={setDetailTx}
-              onNavigate={handleSelectNav}
-            />
-          )}
-          {activeTab === 'pemasukan' && (
-            <TransactionsListView
-              mode="income"
-              onOpenNew={openNewTx}
-              onEdit={openEditTx}
-              onSelectDetail={setDetailTx}
-            />
-          )}
-          {activeTab === 'pengeluaran' && (
-            <TransactionsListView
-              mode="expense"
-              onOpenNew={openNewTx}
-              onEdit={openEditTx}
-              onSelectDetail={setDetailTx}
-            />
-          )}
-          {activeTab === 'anggaran' && <BudgetsView />}
-          {activeTab === 'tabungan' && <SavingsView />}
-          {activeTab === 'utang_piutang' && <DebtsView />}
-          {activeTab === 'rekening' && (
-            <AccountsView
-              onOpenTransfer={() => openNewTx('transfer')}
-              onSelectTx={setDetailTx}
-            />
-          )}
-          {activeTab === 'riwayat' && (
-            <TransactionsListView
-              mode="all"
-              onOpenNew={openNewTx}
-              onEdit={openEditTx}
-              onSelectDetail={setDetailTx}
-            />
-          )}
-          {activeTab === 'laporan' && <ReportsView />}
-          {activeTab === 'bukti' && <ReceiptsView />}
-          {activeTab === 'pengaturan' && <FamilySettingsView />}
+          <Suspense
+            fallback={
+              <div className="py-16 text-center text-sm text-slate-500">Memuat tampilan...</div>
+            }
+          >
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                onOpenNewTx={openNewTx}
+                onSelectTx={setDetailTx}
+                onNavigate={handleSelectNav}
+              />
+            )}
+            {activeTab === 'pemasukan' && (
+              <TransactionsListView
+                mode="income"
+                onOpenNew={openNewTx}
+                onEdit={openEditTx}
+                onSelectDetail={setDetailTx}
+              />
+            )}
+            {activeTab === 'pengeluaran' && (
+              <TransactionsListView
+                mode="expense"
+                onOpenNew={openNewTx}
+                onEdit={openEditTx}
+                onSelectDetail={setDetailTx}
+              />
+            )}
+            {activeTab === 'anggaran' && <BudgetsView />}
+            {activeTab === 'tabungan' && <SavingsView />}
+            {activeTab === 'utang_piutang' && <DebtsView />}
+            {activeTab === 'rekening' && (
+              <AccountsView
+                onOpenTransfer={() => openNewTx('transfer')}
+                onSelectTx={setDetailTx}
+              />
+            )}
+            {activeTab === 'riwayat' && (
+              <TransactionsListView
+                mode="all"
+                onOpenNew={openNewTx}
+                onEdit={openEditTx}
+                onSelectDetail={setDetailTx}
+              />
+            )}
+            {activeTab === 'laporan' && <ReportsView />}
+            {activeTab === 'bukti' && <ReceiptsView />}
+            {activeTab === 'pengaturan' && <FamilySettingsView />}
+          </Suspense>
         </main>
       </div>
 
@@ -397,8 +424,6 @@ const AppShell: React.FC = () => {
         </div>
       )}
 
-      {/* Safe PWA Service Worker Update Prompt */}
-      <PWAUpdateBanner />
     </div>
   );
 };
@@ -409,6 +434,7 @@ export default function App() {
       <HouseholdProvider>
         <AppShell />
       </HouseholdProvider>
+      <PWAUpdateBanner />
     </ErrorBoundary>
   );
 }

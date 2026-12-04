@@ -47,6 +47,7 @@ export const ReportsView: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthISO());
   const [selectedYear, setSelectedYear] = useState(getTodayISO().slice(0, 4));
+  const [exporting, setExporting] = useState<'pdf' | 'excel' | null>(null);
 
   const accountBalances = useMemo(
     () => computeAccountBalances(accounts, transactions),
@@ -71,26 +72,40 @@ export const ReportsView: React.FC = () => {
 
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
 
-  const handleExportPDF = () => {
-    exportReportToPDF(
-      household?.name || 'Keuangan Rumah Tangga',
-      report,
-      accountBalances,
-      savingsProgress,
-      debts
-    );
-    showToast('success', 'Laporan PDF berhasil diunduh.');
+  const handleExportPDF = async () => {
+    setExporting('pdf');
+    try {
+      await exportReportToPDF(
+        household?.name || 'Keuangan Rumah Tangga',
+        report,
+        accountBalances,
+        savingsProgress,
+        debts
+      );
+      showToast('success', 'Laporan PDF berhasil diunduh.');
+    } catch {
+      showToast('error', 'Gagal membuat file PDF. Coba lagi.');
+    } finally {
+      setExporting(null);
+    }
   };
 
-  const handleExportExcel = () => {
-    exportReportToExcel(
-      household?.name || 'Keuangan Rumah Tangga',
-      report,
-      accountBalances,
-      savingsProgress,
-      debts
-    );
-    showToast('success', 'Laporan Excel (.xlsx) berhasil diunduh.');
+  const handleExportExcel = async () => {
+    setExporting('excel');
+    try {
+      await exportReportToExcel(
+        household?.name || 'Keuangan Rumah Tangga',
+        report,
+        accountBalances,
+        savingsProgress,
+        debts
+      );
+      showToast('success', 'Laporan Excel (.xlsx) berhasil diunduh.');
+    } catch {
+      showToast('error', 'Gagal membuat file Excel. Coba lagi.');
+    } finally {
+      setExporting(null);
+    }
   };
 
   const handleBackupJSON = () => {
@@ -121,19 +136,21 @@ export const ReportsView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={exporting !== null}
             onClick={handleExportPDF}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 whitespace-nowrap"
           >
             <FileText className="w-4 h-4" />
-            Unduh PDF
+            {exporting === 'pdf' ? 'Menyiapkan PDF...' : 'Unduh PDF'}
           </button>
           <button
             type="button"
+            disabled={exporting !== null}
             onClick={handleExportExcel}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            Unduh Excel
+            {exporting === 'excel' ? 'Menyiapkan Excel...' : 'Unduh Excel'}
           </button>
           <button
             type="button"

@@ -1,6 +1,3 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
 import type {
   Account,
   Budget,
@@ -22,13 +19,17 @@ import type {
 } from './financeCalculations';
 import { formatDateShortID, formatRupiah, getTodayISO } from './format';
 
-export function exportReportToPDF(
+export async function exportReportToPDF(
   householdName: string,
   report: FinancialReportResult,
   accountBalances: AccountBalanceSummary[],
   savingsProgress: SavingsGoalProgress[],
   debts: DebtRecord[]
 ) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const accountMap = new Map(accountBalances.map((a) => [a.account.id, a.account.name]));
 
@@ -173,13 +174,14 @@ export function exportReportToPDF(
   doc.save(`Laporan_${safeName}_${getTodayISO()}.pdf`);
 }
 
-export function exportReportToExcel(
+export async function exportReportToExcel(
   householdName: string,
   report: FinancialReportResult,
   accountBalances: AccountBalanceSummary[],
   savingsProgress: SavingsGoalProgress[],
   debts: DebtRecord[]
 ) {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const accountMap = new Map(accountBalances.map((a) => [a.account.id, a.account.name]));
 
