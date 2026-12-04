@@ -1,0 +1,242 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["suami", "istri"] },
+        "householdId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "householdId", "createdAt", "updatedAt"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Shared family finance workspace for Husband and Wife (maximum 2 members).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "inviteLocked": { "type": "boolean" },
+        "memberIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerId", "inviteCode", "inviteLocked", "memberIds", "createdAt", "updatedAt"]
+    },
+    "HouseholdInvite": {
+      "title": "HouseholdInvite",
+      "description": "Invite code lookup record without PII allowing a spouse to join a household.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "householdName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "householdId", "householdName", "ownerId", "createdAt"]
+    },
+    "HouseholdMember": {
+      "title": "HouseholdMember",
+      "description": "Public-within-household profile of Suami or Istri.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["suami", "istri"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "householdId", "displayName", "role", "joinedAt", "updatedAt"]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "Family bank account, digital wallet, cash, or savings account.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["kas_suami", "kas_istri", "bank", "ewallet", "tabungan"] },
+        "initialBalance": { "type": "number" },
+        "accountNumber": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "name", "type", "initialBalance", "accountNumber", "notes", "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Unified ledger entry for income, expense, transfer, savings movement, and debt repayment.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["income", "expense", "transfer", "saving_in", "saving_out", "debt_payment", "receivable_payment"] },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categoryGroup": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "source": { "type": "string", "maxLength": 100 },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "accountId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toAccountId": { "type": "string", "maxLength": 128 },
+        "savingsGoalId": { "type": "string", "maxLength": 128 },
+        "debtId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "receiptId": { "type": "string", "maxLength": 128 },
+        "hasReceipt": { "type": "boolean" },
+        "clientRequestId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recordedByRole": { "type": "string", "enum": ["suami", "istri"] },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "editHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "type", "date", "title", "category", "categoryGroup", "amount", "source", "paymentMethod", "accountId", "toAccountId", "savingsGoalId", "debtId", "notes", "receiptId", "hasReceipt", "clientRequestId", "recordedByUid", "recordedByName", "recordedByRole", "updatedByUid", "updatedByName", "editHistory", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly category spending budget.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "month": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "limitAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "month", "category", "limitAmount", "notes", "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Family savings goal with target amount and dates.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["dana_darurat", "tabungan_rumah", "tabungan_kendaraan", "tabungan_pendidikan", "tabungan_liburan", "tabungan_masa_depan"] },
+        "targetAmount": { "type": "number" },
+        "initialAmount": { "type": "number" },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "targetDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "linkedAccountId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "name", "category", "targetAmount", "initialAmount", "startDate", "targetDate", "linkedAccountId", "notes", "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "DebtRecord": {
+      "title": "DebtRecord",
+      "description": "Household debt (utang) or receivable (piutang) record.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["utang", "piutang"] },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "initialAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dueDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["belum_lunas", "lunas"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "kind", "partyName", "initialAmount", "paidAmount", "date", "dueDate", "status", "notes", "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "Receipt": {
+      "title": "Receipt",
+      "description": "Compressed permanent receipt photo linked to a household transaction.",
+      "type": "object",
+      "properties": {
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imageData": { "type": "string", "minLength": 20, "maxLength": 450000 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/webp", "image/png"] },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "uploadedByRole": { "type": "string", "enum": ["suami", "istri"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["householdId", "transactionId", "title", "date", "amount", "category", "imageData", "fileName", "mimeType", "uploadedByUid", "uploadedByName", "uploadedByRole", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile isolated per authenticated user."
+    },
+    "/householdInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/HouseholdInvite" },
+      "description": "Invite code lookup record without PII allowing a spouse to join a household."
+    },
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/Household" },
+      "description": "Shared family finance workspace for Husband and Wife."
+    },
+    "/households/{householdId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/HouseholdMember" },
+      "description": "Public-within-household member metadata for Suami and Istri."
+    },
+    "/households/{householdId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "Shared household bank accounts, digital wallets, cash, and savings accounts."
+    },
+    "/households/{householdId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Unified shared ledger for income, expense, transfer, savings, and debt payments."
+    },
+    "/households/{householdId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Monthly spending budgets per category."
+    },
+    "/households/{householdId}/savings/{savingId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Family savings targets."
+    },
+    "/households/{householdId}/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/DebtRecord" },
+      "description": "Household debts and receivables."
+    },
+    "/households/{householdId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/Receipt" },
+      "description": "Permanent compressed transaction receipt photos."
+    }
+  }
+}
